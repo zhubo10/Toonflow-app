@@ -33,6 +33,9 @@ import createTray, { hasLinuxTrayHost, type CloseBehavior } from "./tray";
 import { listenLinuxReopen } from "./linuxReopen";
 
 const execFileAsync = promisify(execFile);
+// 亦山海漫剧：默认打开自有云端服务，托盘菜单可切回本机独立运行。
+const remoteHomeUrl = "https://mj.miaotao.fun/";
+const brandName = "亦山海漫剧";
 const pendingInstalls: PluginInstallRequest[] = [];
 let deliverInstall: ((request: PluginInstallRequest) => void) | undefined;
 function openUrl(url: string) {
@@ -77,7 +80,7 @@ async function restoreInstallRegistration(installDirectory: string) {
       }
       const protocolLauncher = resolve(PATHS.RESOURCES_FOLDER, "app/protocolLauncher.exe");
       if (existsSync(protocolLauncher)) {
-        const protocolKey = "HKCU\\Software\\Classes\\toonflow";
+        const protocolKey = "HKCU\\Software\\Classes\\yishanhai";
         const commandKey = `${protocolKey}\\shell\\open\\command`;
         const command = `"${protocolLauncher}" "%1"`;
         let protocolExists = true;
@@ -89,7 +92,7 @@ async function restoreInstallRegistration(installDirectory: string) {
         }
         // ACT: 自动更新不经过 NSIS；仅补全缺失协议，已有注册（包括其他安装）保持不动。
         if (!protocolExists) {
-          for (const [key, value] of [[protocolKey, "URL:Toonflow Protocol"], [`${protocolKey}\\DefaultIcon`, `"${resolve(PATHS.RESOURCES_FOLDER, "app.ico")}",0`], [commandKey, command]]) {
+          for (const [key, value] of [[protocolKey, "URL:Yishanhai Protocol"], [`${protocolKey}\\DefaultIcon`, `"${resolve(PATHS.RESOURCES_FOLDER, "app.ico")}",0`], [commandKey, command]]) {
             await execFileAsync("reg.exe", ["add", key, "/ve", "/t", "REG_SZ", "/d", value, "/f"], { windowsHide: true });
           }
           await execFileAsync("reg.exe", ["add", protocolKey, "/v", "URL Protocol", "/t", "REG_SZ", "/d", "", "/f"], { windowsHide: true });
@@ -114,7 +117,7 @@ async function showStartupProblem(message: string, allowReload = false) {
   try {
     startupLog("打开启动提示");
     const { response } = await Utils.showMessageBox({
-      type: "warning", title: t`Toonflow 启动提示`, message, buttons, defaultId: 0, cancelId: 0,
+      type: "warning", title: t`亦山海漫剧启动提示`, message, buttons, defaultId: 0, cancelId: 0,
       detail: path ? t`启动日志保存在 ${path}` : t`无法写入启动日志，请检查本机目录权限和剩余空间。`,
     });
     if (path && response === buttons.length - 1) {
@@ -140,7 +143,7 @@ function createMainWindow(url: string, multiTenant: boolean, hidden: boolean, po
   const height = Math.min(960, workArea.height - 64);
   startupLog(`创建主窗口 ${width}×${height} ${hidden ? "隐藏" : "可见"}`);
   return new BrowserWindow({
-    title: "Toonflow",
+    title: brandName,
     url,
     navigationRules: JSON.stringify(getNavigationRules(port)),
     // ACT: Windows SDK 未接管普通新窗口请求，在创建 WebView 弹窗前交给宿主。
@@ -225,6 +228,14 @@ async function start() {
     startupLog("读取启动配置");
     const startup = await readStartup(dataDirectory);
     startupLog(`运行模式 ${startup.mode}`);
+    // ACT: 亦山海漫剧默认云端模式；用户在托盘切到本机后记住选择，下次启动沿用。
+    const clientModePath = resolve(dataDirectory, "clientMode.json");
+    let useRemoteHome = startup.mode !== "multiTenant";
+    if (useRemoteHome) {
+      const savedMode = await file(clientModePath).json().catch(() => null);
+      if (savedMode?.mode === "local") useRemoteHome = false;
+    }
+    startupLog(`客户端模式 ${useRemoteHome ? "云端" : "本机"}`);
     const startupSettings = startup.mode === "multiTenant" ? null : await file(resolve(dataDirectory, "settings.json")).json().catch((error) => {
       if (error.code !== "ENOENT") startupLog("读取启动设置失败，使用默认启动动画", error);
       return null;
@@ -234,7 +245,7 @@ async function start() {
     if (process.platform === "darwin") {
       // ACT: WKWebView 的 Command 编辑快捷键由原生菜单角色交给当前响应者处理。
       ApplicationMenu.setApplicationMenu([
-        { label: "Toonflow", submenu: [
+        { label: brandName, submenu: [
           { role: "about" },
           { type: "separator" },
           { role: "hide" },
@@ -297,7 +308,7 @@ async function start() {
     const { hash, version, identifier, channel } = await file(resolve(PATHS.RESOURCES_FOLDER, "version.json")).json();
     if (typeof hash !== "string" || !hash) throw new Error(t`应用构建标识缺失，无法同步内置插件`);
     if (isClosing) return;
-    const customWindowsFrame = process.platform === "win32" && startup.mode === "standalone";
+    const customWindowsFrame = process.platform === "win32" && startup.mode === "standalone" && !useRemoteHome;
     let earlyWindow: ReturnType<typeof createMainWindow> | undefined;
     const viewReady = Promise.withResolvers<void>();
     function onViewReady() {
@@ -354,7 +365,7 @@ async function start() {
     startupLog(`桌面服务：http://127.0.0.1:${connection.port} ${connection.remote ? "远程连接" : "本机服务"}`);
 
     let frame: ReturnType<NonNullable<typeof launcher>["embed"]>;
-    const mainWindow = earlyWindow ?? createMainWindow(getMainWindowUrl(connection.port, connection.remote), connection.multiTenant, Boolean(splash), connection.port);
+    const mainWindow = earlyWindow ?? createMainWindow(getMainWindowUrl(connection.port, connection.remote), connection.multiTenant || useRemoteHome, Boolean(splash), connection.port);
     if (earlyWindow) {
       // 原生外框已就绪时，WebView2 可先接收待导航地址，无需等待空白页回报。
       if (!launcher) {
@@ -435,7 +446,7 @@ async function start() {
         }
       }, 3000);
     }
-    if (!connection.multiTenant && !earlyWindow) waitForPage();
+    if (!connection.multiTenant && !useRemoteHome && !earlyWindow) waitForPage();
     mainWindow.webview.on("dom-ready", () => {
       if (waitingForPage && !isClosing) startupLog("WebView 已触发 load 事件");
     });
@@ -499,7 +510,7 @@ async function start() {
     let isConfirmingQuit = false;
     type QuitSource = "window" | "tray" | "app";
     async function confirmExit(source: QuitSource, message = t`退出后，正在运行的任务将被中断。确定要退出吗？`) {
-      const title = t`退出 Toonflow`;
+      const title = t`退出亦山海漫剧`;
       const cancel = t`取消`;
       const quit = t`退出`;
       if (source === "tray" && process.platform === "win32") {
@@ -587,7 +598,7 @@ async function start() {
       if (detail.type === "frameDrag" && frame && !splash && "resizeTop" in detail && typeof detail.resizeTop === "boolean") {
         frame.drag(detail.resizeTop);
       }
-      if (!connection.multiTenant && handleTitleBarMessage(detail)) return;
+      if (!connection.multiTenant && !useRemoteHome && handleTitleBarMessage(detail)) return;
       if (detail.type === "screenChanged") scheduleWindowAlignment?.();
       if (detail.type === "openExternal") openLink(detail);
     });
@@ -674,7 +685,7 @@ async function start() {
           deliverInstall = undefined;
           return;
         }
-        if (connection.remote || connection.multiTenant) {
+        if (connection.remote || connection.multiTenant || useRemoteHome) {
           // 远端离线不代表本机更新启动失败；安装协议等回到独立运行后再投递。多租户主机的窗口只是网址页面，同样不接收安装协议。
           deliverInstall = undefined;
           if (process.platform === "win32") confirmWindowsUpdateStartup(PATHS.RESOURCES_FOLDER);
@@ -721,7 +732,7 @@ async function start() {
       },
     } satisfies DesktopRuntime;
     // 多租户主机的页面不带桌面标记，不会回报就绪；服务已监听即结束启动动画并显示窗口。
-    if (connection.multiTenant) void app.locals.desktop.ready();
+    if (connection.multiTenant || useRemoteHome) void app.locals.desktop.ready();
     if (process.platform === "win32") {
       // ACT: Electrobun 2.0.5 的主窗口未加载应用图标，复用构建产物中的应用 ICO。
       const user32 = dlopen("user32.dll", {
@@ -877,6 +888,14 @@ async function start() {
         });
       }
       tray = createTray({
+        getClientMode: () => useRemoteHome ? "remote" : "local",
+        setClientMode: mode => {
+          useRemoteHome = mode === "remote" && !connection.multiTenant;
+          try { writeAtomicSync(clientModePath, JSON.stringify({ mode })); }
+          catch (error) { console.error("保存客户端模式失败：", error); }
+          mainWindow.webview.loadURL(getMainWindowUrl(connection.port, connection.remote));
+          showMainWindow();
+        },
         show: showMainWindow, hide: hideMainWindow,
         quit: process.platform === "win32" ? () => requestQuit("tray") : Utils.quit,
         getCloseBehavior, setCloseBehavior, watchTraySettings: app.locals.watchDesktopTraySettings,
@@ -895,6 +914,8 @@ async function start() {
     function getMainWindowUrl(port: number, remote: boolean) {
       // 主机直接打开后台登录地址，仍需管理员登录，不带桌面标记或原生特权。
       if (connection.multiTenant) return `http://127.0.0.1:${port}${app.locals.multiTenant.adminPath}`;
+      // 亦山海漫剧云端模式：直接打开自有服务器成员登录页，账号数据都在服务器。
+      if (useRemoteHome) return remoteHomeUrl;
       return `http://127.0.0.1:${port}/?desktop=1${frame ? "&nativeFrame=1" : ""}${remote ? "&remote=1" : ""}`;
     }
   } catch (error) {

@@ -7,7 +7,7 @@ XPStyle on
 ManifestDPIAware true
 SetFont "Segoe UI" 9
 
-!define appName "Toonflow"
+!define appName "亦山海漫剧"
 VIProductVersion "${appVersion}.0"
 VIFileVersion "${appVersion}.0"
 !macro addVersionInfo language description
@@ -18,8 +18,8 @@ VIFileVersion "${appVersion}.0"
   VIAddVersionKey /LANG=${language} "ProductVersion" "${appVersion}"
   VIAddVersionKey /LANG=${language} "LegalCopyright" "Copyright (c) HBAI-Ltd"
 !macroend
-!insertmacro addVersionInfo 1033 "Toonflow Setup"
-!insertmacro addVersionInfo 2052 "Toonflow 安装程序"
+!insertmacro addVersionInfo 1033 "Yishanhai Manju Setup"
+!insertmacro addVersionInfo 2052 "亦山海漫剧 安装程序"
 ; ACT: 编译时签署内嵌卸载器；不运行安装包来提取卸载器，签名失败即停止。
 !ifdef windowsSignCommand
   !uninstfinalize '${windowsSignCommand} "%1"' = 0
@@ -328,6 +328,10 @@ installApp:
   WriteRegStr HKCU "Software\Classes\toonflow" "URL Protocol" ""
   WriteRegStr HKCU "Software\Classes\toonflow\DefaultIcon" "" '$\"$INSTDIR\app\Resources\app.ico$\",0'
   WriteRegStr HKCU "Software\Classes\toonflow\shell\open\command" "" '$\"$INSTDIR\app\Resources\app\protocolLauncher.exe$\" $\"%1$\"'
+  WriteRegStr HKCU "Software\Classes\yishanhai" "" "URL:Yishanhai Protocol"
+  WriteRegStr HKCU "Software\Classes\yishanhai" "URL Protocol" ""
+  WriteRegStr HKCU "Software\Classes\yishanhai\DefaultIcon" "" '$\"$INSTDIR\app\Resources\app.ico$\",0'
+  WriteRegStr HKCU "Software\Classes\yishanhai\shell\open\command" "" '$\"$INSTDIR\app\Resources\app\protocolLauncher.exe$\" $\"%1$\"'
   IfErrors installFailed
   CreateShortCut "$DESKTOP\${appName}.lnk" "$INSTDIR\app\Resources\app\startupLauncher.exe" "" "$INSTDIR\app\Resources\app.ico"
   IfErrors 0 installDone
@@ -414,6 +418,12 @@ Section "Uninstall"
   ReadRegStr $0 HKCU "Software\Classes\toonflow\shell\open\command" ""
   ${If} $0 == '$\"$INSTDIR\app\Resources\app\protocolLauncher.exe$\" $\"%1$\"'
     DeleteRegKey HKCU "Software\Classes\toonflow"
+    IfErrors uninstallMetadataFailed
+  ${EndIf}
+  ClearErrors
+  ReadRegStr $0 HKCU "Software\Classes\yishanhai\shell\open\command" ""
+  ${If} $0 == '$\"$INSTDIR\app\Resources\app\protocolLauncher.exe$\" $\"%1$\"'
+    DeleteRegKey HKCU "Software\Classes\yishanhai"
     IfErrors uninstallMetadataFailed
   ${EndIf}
   ClearErrors

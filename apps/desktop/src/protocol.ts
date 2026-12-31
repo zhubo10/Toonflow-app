@@ -7,7 +7,7 @@ export function parseInstallUrl(value: string): PluginInstallRequest {
     if (/[\u0000-\u001f\u007f]/.test(value)) throw new Error(t`安装链接不能包含换行或控制字符`);
     if (!URL.canParse(value)) throw new Error(t`安装链接格式不正确，应为：toonflow://install?type=node&url=编码后的下载地址。请检查或重新获取完整链接。`);
     const link = new URL(value);
-    if (link.protocol !== "toonflow:" || link.hostname !== "install" || !["", "/"].includes(link.pathname)) {
+    if (!["toonflow:", "yishanhai:"].includes(link.protocol) || link.hostname !== "install" || !["", "/"].includes(link.pathname)) {
       throw new Error(t`安装链接格式不正确，应为：toonflow://install?type=node&url=编码后的下载地址。请检查或重新获取完整链接。`);
     }
     if (link.username || link.password || link.port || link.hash) throw new Error(t`安装链接不能包含账号、密码、端口或 # 片段`);

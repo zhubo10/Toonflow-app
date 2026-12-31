@@ -10,10 +10,10 @@ export const desktopTarget = process.platform === "darwin" ? (process.arch === "
 
 export default {
   app: {
-    name: "toonflow",
-    identifier: "local.toonflow.desktop",
+    name: "yishanhai",
+    identifier: "fun.miaotao.yishanhai.desktop",
     version: process.env.appVersion?.trim() || rootPackage.version,
-    urlSchemes: ["toonflow"],
+    urlSchemes: ["yishanhai", "toonflow"],
   },
   build: {
     mainProcess: "bun",
@@ -68,7 +68,7 @@ export default {
     buildFolder: "build/desktop/app",
     artifactFolder: `build/desktop/artifacts${desktopTarget ? `/${desktopTarget}` : ""}`,
     win: {
-      icon: "packages/assets/logo.ico",
+      icon: "packages/assets/yishanhai.ico",
       autoGrantPermissions: ["microphone", "notifications"],
     },
     mac: {
@@ -85,7 +85,7 @@ export default {
   },
   release: {
     // ACT: 构建基线和补丁固定取 GitHub；客户端更新源由设置单独控制，默认官方源。
-    baseUrl: `${process.env.GITHUB_SERVER_URL || "https://github.com"}/${process.env.GITHUB_REPOSITORY || "HBAI-Ltd/Toonflow-app"}/releases/latest/download`,
+    baseUrl: `${process.env.GITHUB_SERVER_URL || "https://github.com"}/${process.env.GITHUB_REPOSITORY || "yishanhai/yishanhai-manju"}/releases/latest/download`,
     // ACT: 常规构建不访问更新服务器；release:desktop 显式开启增量构建。
     generatePatch: process.env.generateUpdatePatch === "1",
   },

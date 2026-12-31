@@ -4,17 +4,15 @@ import { promisify } from "node:util";
 import { file } from "@toonflow/file/bun";
 import type { Request } from "express";
 import conf from "@/utils/conf";
-import { isEnabled } from "@/utils/multiTenant/mode";
 import type { DesktopRuntime, desktopUpdateAttempt, updateSnapshot } from "@/types/desktop";
 import { msg, translateError, translateMessage } from "@/lib/i18n";
 import { messageError } from "@toonflow/i18n/errors";
 
 export { selectMacDirectory } from "./macFileDialog";
 
-const updateBaseUrls = {
-  official: "https://api.toonflow.net/web/version/desktopUpdates",
-  github: "https://github.com/HBAI-Ltd/Toonflow-app/releases/latest/download",
-};
+// 亦山海漫剧：关闭应用内自动更新，避免被官方更新源覆盖品牌与默认服务器。
+// 新版通过自有 GitHub 仓库 Releases 手动下载安装包升级。
+const updateBaseUrls = { official: "", github: "" };
 const updateRuntimeId = crypto.randomUUID();
 let cancelledUpdateAttempt: string | undefined;
 
@@ -66,7 +64,7 @@ function getInstallFailure(local: Awaited<ReturnType<DesktopRuntime["updater"]["
     currentVersion: local.version,
     currentHash: local.hash,
     message: translateMessage(message),
-    downloadUrl: "https://github.com/HBAI-Ltd/Toonflow-app/releases/latest",
+    downloadUrl: "",
   };
 }
 
@@ -89,10 +87,7 @@ export function isValidUpdateUrl(value: unknown): value is string {
 }
 
 function getUpdateBaseUrl(): string {
-  if (isEnabled()) return updateBaseUrls.official;
-  const settings = conf.get("settings", {});
-  if (settings.desktopUpdateSource === "github") return updateBaseUrls.github;
-  if (settings.desktopUpdateSource === "custom" && isValidUpdateUrl(settings.desktopUpdateCustomUrl)) return settings.desktopUpdateCustomUrl;
+  // ACT: 亦山海漫剧不走任何自动更新源（含设置里的自定义源），统一返回空表示禁用。
   return updateBaseUrls.official;
 }
 
@@ -203,7 +198,7 @@ export async function getDesktopUpdate(req: Request): Promise<updateSnapshot> {
     updateAvailable: !installFailure && validUpdate && (update?.updateAvailable ?? false),
     updateReady: !installFailure && validUpdate && (update?.updateReady ?? false),
     updating: state.downloadingUpdate || state.applyingUpdate,
-    canUpdate: typeof updater.downloadUpdate === "function" && typeof updater.applyUpdate === "function",
+    canUpdate: Boolean(updateBaseUrl) && typeof updater.downloadUpdate === "function" && typeof updater.applyUpdate === "function",
     usesSystemInstaller: updater.usesSystemInstaller,
     updateProgress: state.downloadingUpdate && validUpdate ? update?.updateProgress ?? state.updateProgress : undefined,
   };
@@ -217,6 +212,7 @@ export async function checkDesktopUpdate(req: Request): Promise<void> {
   state.checkingUpdate = true;
   state.updateError = "";
   const updateBaseUrl = getUpdateBaseUrl();
+  if (!updateBaseUrl) { state.checkingUpdate = false; state.checkedBaseUrl = updateBaseUrl; return; }
   state.checkedBaseUrl = undefined;
   state.lastBaseUrl = updateBaseUrl;
   try {

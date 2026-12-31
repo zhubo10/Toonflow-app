@@ -26,9 +26,11 @@ export default function createTray(options: {
   getCloseBehavior: () => CloseBehavior;
   setCloseBehavior: (value: CloseBehavior) => void;
   watchTraySettings: (refresh: () => void) => () => void;
+  getClientMode: () => "remote" | "local";
+  setClientMode: (mode: "remote" | "local") => void;
 }) {
   const tray = new Tray({
-    title: process.platform === "darwin" ? "" : "Toonflow",
+    title: process.platform === "darwin" ? "" : "亦山海漫剧",
     image: process.platform === "win32" ? resolve(PATHS.RESOURCES_FOLDER, "app.ico") : "views://tray.png",
     template: false,
   });
@@ -46,7 +48,10 @@ export default function createTray(options: {
         { type: "normal", label: t`每次询问`, action: "ask", checked: behavior === "ask" },
       ] },
       { type: "separator" },
-      { type: "normal", label: t`退出 Toonflow`, action: "exit" },
+      { type: "normal", label: t`云端模式（mj.miaotao.fun）`, action: "remote", checked: options.getClientMode() === "remote" },
+      { type: "normal", label: t`本机独立运行`, action: "local", checked: options.getClientMode() === "local" },
+      { type: "separator" },
+      { type: "normal", label: t`退出亦山海漫剧`, action: "exit" },
     ];
     tray.setMenu(menu);
   }
@@ -58,6 +63,7 @@ export default function createTray(options: {
       if (action === "show") options.show();
       else if (action === "hide") options.hide();
       else if (action === "exit") options.quit();
+      else if (action === "remote" || action === "local") { options.setClientMode(action); setMenu(); }
       else if (action === "tray" || action === "quit" || action === "ask") options.setCloseBehavior(action);
     });
     const stopWatching = options.watchTraySettings(() => {

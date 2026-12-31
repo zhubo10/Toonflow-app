@@ -9,7 +9,7 @@ import { downloadPackage, matches, packageAssetName, readInstalledVersion, readP
 type pkgTarget = { version: string; hash: string; pkg: packageAsset; path: string; baseUrl: string };
 
 export default function createMacPkgUpdater(resourcesDirectory: string) {
-  const cache = join(homedir(), "Library/Caches/local.toonflow.desktop.pkgUpdates");
+  const cache = join(homedir(), "Library/Caches/fun.miaotao.yishanhai.desktop.pkgUpdates");
   let local: versionInfo;
   let target: pkgTarget | undefined;
   let busy = false;
