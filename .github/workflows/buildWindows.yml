@@ -35,8 +35,6 @@ jobs:
     timeout-minutes: 90
     outputs:
       version: ${{ steps.version.outputs.version }}
-    env:
-      appVersion: ${{ steps.version.outputs.version }}
     steps:
       - uses: actions/checkout@v7
         with:
