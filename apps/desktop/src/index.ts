@@ -628,6 +628,8 @@ async function start() {
       quitAfterApproval,
     };
     const usesSystemInstaller = process.platform === "darwin";
+    // 亦山海漫剧云端模式更新检查已由用户在原生对话框确认重启时置位，避免再弹退出确认。
+    let updateRestartApproved = false;
     const updater = usesSystemInstaller ? createMacPkgUpdater(PATHS.RESOURCES_FOLDER)
       : process.platform === "win32" ? createWindowsUpdater(PATHS.RESOURCES_FOLDER, lifecycle, connection.multiTenant)
       : process.platform === "linux" && process.env.TOONFLOW_INSTALL_METHOD === "deb"
@@ -725,7 +727,7 @@ async function start() {
         applyUpdate: async () => {
           if (usesSystemInstaller) return updater.applyUpdate();
           // 多租户由管理员在后台确认全站重启，主机前可能无人值守。
-          if (!connection.multiTenant && !await confirmQuit()) throw new Error(t`更新重启已取消`);
+          if (!connection.multiTenant && !updateRestartApproved && !await confirmQuit()) throw new Error(t`更新重启已取消`);
           // ACT: 只批准这次更新调用链中的退出；普通关闭仍需确认，更新失败后不会留下全局放行状态。
           await quitApproval.run(true, () => updater.applyUpdate());
         },
@@ -733,6 +735,70 @@ async function start() {
     } satisfies DesktopRuntime;
     // 多租户主机的页面不带桌面标记，不会回报就绪；服务已监听即结束启动动画并显示窗口。
     if (connection.multiTenant || useRemoteHome) void app.locals.desktop.ready();
+    // 亦山海漫剧在线更新推送：云端模式下远程页面不触发本机更新检查（怕连着别的设备时更新本机），
+    // 故由桌面壳直接检查自有 GitHub Releases 清单（baseUrl 烘焙在安装包 version.json 中）。
+    // 本机模式已有页面内自动检查与更新框，壳检查仅在云端模式启用，避免重复弹窗。
+    // ACT: 托盘无进度条接口，下载进度只用开始/完成/失败系统通知；细粒度进度仍在本机模式页面内可见。
+    let remoteUpdateChecking = false;
+    let remoteUpdatePromptedVersion = "";
+    async function checkRemoteUpdate() {
+      const shellUpdater = app.locals.desktop.updater;
+      if (isClosing || remoteUpdateChecking || !useRemoteHome || connection.multiTenant) return;
+      if (!shellUpdater.downloadUpdate || !shellUpdater.applyUpdate) return;
+      remoteUpdateChecking = true;
+      let userConfirmed = false;
+      try {
+        const local = await shellUpdater.getLocalInfo();
+        if (local.channel === "dev") return;
+        await shellUpdater.checkForUpdate();
+        const info = shellUpdater.updateInfo();
+        if (!info?.updateAvailable || !info.version) return;
+        // 只推送更高版本；同版本重打包不打扰，修 bug 必须升尾号。
+        if (Bun.semver.order(info.version, local.version) <= 0) return;
+        if (remoteUpdatePromptedVersion === info.version) return;
+        remoteUpdatePromptedVersion = info.version;
+        const { response } = await Utils.showMessageBox({
+          type: "info", title: brandName,
+          message: `发现新版 ${info.version}，立即更新？`,
+          detail: `当前版本 ${local.version}。确认后将下载新版，下载完成再提示重启。`,
+          buttons: ["稍后再说", "立即更新"], defaultId: 1, cancelId: 0,
+        });
+        if (response !== 1 || isClosing) return;
+        userConfirmed = true;
+        await app.locals.desktop.showNotification({ title: brandName, body: `正在下载新版 ${info.version}…` });
+        await shellUpdater.downloadUpdate();
+        const ready = shellUpdater.updateInfo();
+        if (ready?.error || !ready?.updateReady) throw new Error(ready?.error || "更新包尚未准备完成，请稍后重试。");
+        await app.locals.desktop.showNotification({ title: brandName, body: `新版 ${info.version} 已下载完成` });
+        const restart = await Utils.showMessageBox({
+          type: "info", title: brandName,
+          message: `新版 ${info.version} 已准备好，立即重启更新？`,
+          detail: "重启后自动完成更新，项目与账号数据不受影响。选稍后重启则下次打开时仍可更新。",
+          buttons: ["稍后重启", "立即重启"], defaultId: 1, cancelId: 0,
+        });
+        if (restart.response !== 1 || isClosing) return;
+        updateRestartApproved = true;
+        try {
+          await shellUpdater.applyUpdate();
+        } finally {
+          updateRestartApproved = false;
+        }
+      } catch (error) {
+        // 检查失败不打扰用户，只记日志；用户已确认下载后失败才通知。
+        console.error("云端模式更新检查失败：", error);
+        if (userConfirmed && !isClosing) {
+          await app.locals.desktop.showNotification({ title: brandName, body: "更新失败，已保留当前版本，可稍后重试" }).catch(() => {});
+        }
+      } finally {
+        remoteUpdateChecking = false;
+      }
+    }
+    if (useRemoteHome && !connection.multiTenant) {
+      const firstCheckTimer = setTimeout(() => void checkRemoteUpdate(), 30000);
+      const periodicCheckTimer = setInterval(() => void checkRemoteUpdate(), 4 * 60 * 60 * 1000);
+      firstCheckTimer.unref?.();
+      periodicCheckTimer.unref?.();
+    }
     if (process.platform === "win32") {
       // ACT: Electrobun 2.0.5 的主窗口未加载应用图标，复用构建产物中的应用 ICO。
       const user32 = dlopen("user32.dll", {

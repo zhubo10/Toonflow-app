@@ -84,8 +84,9 @@ export default {
     },
   },
   release: {
-    // ACT: 构建基线和补丁固定取 GitHub；客户端更新源由设置单独控制，默认官方源。
-    baseUrl: `${process.env.GITHUB_SERVER_URL || "https://github.com"}/${process.env.GITHUB_REPOSITORY || "yishanhai/yishanhai-manju"}/releases/latest/download`,
+    // ACT: 亦山海漫剧构建基线、补丁与客户端在线更新均取自有 GitHub 仓库 Releases；
+    // Actions 中 GITHUB_REPOSITORY 即 zhubo10/Toonflow-app，本地兜底同为该仓库。
+    baseUrl: `${process.env.GITHUB_SERVER_URL || "https://github.com"}/${process.env.GITHUB_REPOSITORY || "zhubo10/Toonflow-app"}/releases/latest/download`,
     // ACT: 常规构建不访问更新服务器；release:desktop 显式开启增量构建。
     generatePatch: process.env.generateUpdatePatch === "1",
   },

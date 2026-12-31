@@ -4,15 +4,19 @@ import { promisify } from "node:util";
 import { file } from "@toonflow/file/bun";
 import type { Request } from "express";
 import conf from "@/utils/conf";
+import { isEnabled } from "@/utils/multiTenant/mode";
 import type { DesktopRuntime, desktopUpdateAttempt, updateSnapshot } from "@/types/desktop";
 import { msg, translateError, translateMessage } from "@/lib/i18n";
 import { messageError } from "@toonflow/i18n/errors";
 
 export { selectMacDirectory } from "./macFileDialog";
 
-// 亦山海漫剧：关闭应用内自动更新，避免被官方更新源覆盖品牌与默认服务器。
-// 新版通过自有 GitHub 仓库 Releases 手动下载安装包升级。
-const updateBaseUrls = { official: "", github: "" };
+// 亦山海漫剧：在线更新推送走自有 GitHub 仓库 Releases，不再使用官方更新源，
+// 避免被官方版覆盖品牌与默认服务器。official 与 github 均指向自有仓库。
+const updateBaseUrls = {
+  official: "https://github.com/zhubo10/Toonflow-app/releases/latest/download",
+  github: "https://github.com/zhubo10/Toonflow-app/releases/latest/download",
+};
 const updateRuntimeId = crypto.randomUUID();
 let cancelledUpdateAttempt: string | undefined;
 
@@ -64,7 +68,7 @@ function getInstallFailure(local: Awaited<ReturnType<DesktopRuntime["updater"]["
     currentVersion: local.version,
     currentHash: local.hash,
     message: translateMessage(message),
-    downloadUrl: "",
+    downloadUrl: "https://github.com/zhubo10/Toonflow-app/releases/latest",
   };
 }
 
@@ -87,7 +91,10 @@ export function isValidUpdateUrl(value: unknown): value is string {
 }
 
 function getUpdateBaseUrl(): string {
-  // ACT: 亦山海漫剧不走任何自动更新源（含设置里的自定义源），统一返回空表示禁用。
+  if (isEnabled()) return updateBaseUrls.official;
+  const settings = conf.get("settings", {});
+  if (settings.desktopUpdateSource === "github") return updateBaseUrls.github;
+  if (settings.desktopUpdateSource === "custom" && isValidUpdateUrl(settings.desktopUpdateCustomUrl)) return settings.desktopUpdateCustomUrl;
   return updateBaseUrls.official;
 }
 
