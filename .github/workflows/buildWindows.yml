@@ -82,7 +82,8 @@ jobs:
         shell: pwsh
         run: |
           & "$env:SystemRoot/System32/tar.exe" --version
-          bun run release:desktop "$env:appVersion" --initial
+          # --auto：更新源无基线时自动首版，有基线时自动生成差分补丁（在线更新推送需要）。
+          bun run release:desktop "$env:appVersion" --auto
           exit $LASTEXITCODE
       - name: 上传构建产物
         uses: actions/upload-artifact@v7
@@ -100,15 +101,23 @@ jobs:
         run: |
           $PSNativeCommandUseErrorActionPreference = $false
           $tag = "v$env:appVersion"
-          $installer = "build/desktop/releases/$env:appVersion/yishanhai-$env:appVersion-Setup.exe"
+          $releaseDir = "build/desktop/releases/$env:appVersion"
+          $installer = "$releaseDir/yishanhai-$env:appVersion-Setup.exe"
           if (!(Test-Path -LiteralPath $installer)) { throw "找不到安装包：$installer" }
-          $notes = "亦山海漫剧 Windows 客户端 $tag。打开默认登录 https://mj.miaotao.fun/ 。未签名包首次运行如遇 SmartScreen 提示，点「更多信息」->「仍要运行」。"
+          # 在线更新推送全套文件：更新清单、全量包、差分补丁（如有）、校验清单与安装包一起发布，
+          # 客户端从 releases/latest/download 拉 stable-win-x64-update.json 检查新版。
+          $manifest = "$releaseDir/stable-win-x64-update.json"
+          if (!(Test-Path -LiteralPath $manifest)) { throw "找不到更新清单：$manifest" }
+          $assets = @(Get-ChildItem -LiteralPath $releaseDir -File | ForEach-Object { $_.FullName })
+          Write-Host "发布文件："
+          $assets | ForEach-Object { Write-Host "  $_" }
+          $notes = "亦山海漫剧 Windows 客户端 $tag。打开默认登录 https://mj.miaotao.fun/ 。未签名包首次运行如遇 SmartScreen 提示，点「更多信息」->「仍要运行」。已安装旧版的用户可在客户端内在线更新。"
           gh release view $tag --repo $env:GITHUB_REPOSITORY *> $null
           if ($LASTEXITCODE -eq 0) {
-            gh release upload $tag $installer --clobber --repo $env:GITHUB_REPOSITORY
+            gh release upload $tag $assets --clobber --repo $env:GITHUB_REPOSITORY
             if ($LASTEXITCODE -ne 0) { Write-Host "gh release upload 失败，退出码：$LASTEXITCODE" }
           } else {
-            gh release create $tag $installer --title "亦山海漫剧 $tag" --notes $notes --repo $env:GITHUB_REPOSITORY
+            gh release create $tag $assets --repo $env:GITHUB_REPOSITORY --title "亦山海漫剧 $tag" --notes $notes
             if ($LASTEXITCODE -ne 0) { Write-Host "gh release create 失败，退出码：$LASTEXITCODE" }
           }
           exit $LASTEXITCODE
