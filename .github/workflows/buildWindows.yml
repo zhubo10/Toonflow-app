@@ -1,0 +1,113 @@
+name: 构建亦山海漫剧 Windows 客户端
+
+# 亦山海漫剧专用：只构建 Windows x64 安装包，不依赖任何官方仓库 Secret。
+# 手动触发：在仓库 Actions 页选择本工作流 -> Run workflow，填版本号即可。
+# 打 vX.Y.Z 标签推送时自动构建，并发布到本仓库 Releases。
+# 注意：安装包未做代码签名，首次运行 Windows SmartScreen 会提示
+# “Windows 已保护你的电脑”，点“更多信息”->“仍要运行”即可，属正常现象。
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 包版本号（X.Y.Z），留空使用 package.json 版本
+        type: string
+        required: false
+      publishRelease:
+        description: 同时发布到本仓库 Releases
+        type: boolean
+        default: false
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: yishanhai-windows-build
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: 构建 Windows x64
+    runs-on: windows-2025
+    timeout-minutes: 90
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    env:
+      appVersion: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: 还原品牌图标
+        shell: pwsh
+        run: |
+          # 图标以 base64 文本入库（.b64），构建前解码还原为二进制图标文件。
+          foreach ($name in 'yishanhai.ico', 'yishanhai.png') {
+            $b64 = Get-Content "packages/assets/$name.b64" -Raw
+            [IO.File]::WriteAllBytes("packages/assets/$name", [Convert]::FromBase64String($b64))
+          }
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: package.json
+      - name: 确定版本号
+        id: version
+        shell: pwsh
+        env:
+          inputVersion: ${{ inputs.version }}
+        run: |
+          $version = $env:inputVersion
+          if (-not $version -and $env:GITHUB_REF -match '^refs/tags/v(\d+\.\d+\.\d+)$') { $version = $Matches[1] }
+          if (-not $version) { $version = (Get-Content package.json -Raw | ConvertFrom-Json).version }
+          $version = $version -replace '^v', ''
+          if ($version -notmatch '^\d+\.\d+\.\d+$') { throw "版本号必须为 X.Y.Z，当前：$version" }
+          "version=$version" >> $env:GITHUB_OUTPUT
+          "appVersion=$version" >> $env:GITHUB_ENV
+          Write-Host "构建版本：$version"
+      - name: 安装依赖
+        run: bun install --frozen-lockfile
+      - name: 准备 Electrobun SDK
+        run: bun apps/desktop/node_modules/electrobun/bin/electrobun.cjs prepare
+      - name: 准备 NSIS
+        shell: pwsh
+        run: |
+          $nsisPath = 'C:/Program Files (x86)/NSIS/makensis.exe'
+          if (!(Test-Path -LiteralPath $nsisPath)) {
+            choco install nsis --yes --no-progress
+            if ($LASTEXITCODE -ne 0) { throw 'NSIS 安装失败' }
+          }
+          if (!(Test-Path -LiteralPath $nsisPath)) { throw '找不到 makensis.exe' }
+          "NSIS_PATH=$nsisPath" >> $env:GITHUB_ENV
+      - name: 构建 Windows 安装包
+        shell: pwsh
+        run: |
+          & "$env:SystemRoot/System32/tar.exe" --version
+          bun run release:desktop "$env:appVersion" --initial
+          exit $LASTEXITCODE
+      - name: 上传构建产物
+        uses: actions/upload-artifact@v7
+        with:
+          name: yishanhai-${{ steps.version.outputs.version }}-windowsX64
+          path: build/desktop/releases/${{ steps.version.outputs.version }}/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 30
+      - name: 发布到本仓库 Releases
+        if: ${{ startsWith(github.ref, 'refs/tags/v') || inputs.publishRelease }}
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = "v$env:appVersion"
+          $installer = "build/desktop/releases/$env:appVersion/yishanhai-$env:appVersion-Setup.exe"
+          if (!(Test-Path -LiteralPath $installer)) { throw "找不到安装包：$installer" }
+          $notes = "亦山海漫剧 Windows 客户端 $tag。打开默认登录 https://mj.miaotao.fun/ 。未签名包首次运行如遇 SmartScreen 提示，点“更多信息”->“仍要运行”。"
+          gh release view $tag *> $null
+          if ($LASTEXITCODE -eq 0) {
+            gh release upload $tag $installer --clobber
+          } else {
+            gh release create $tag $installer --title "亦山海漫剧 $tag" --notes $notes
+          }
+          exit $LASTEXITCODE
