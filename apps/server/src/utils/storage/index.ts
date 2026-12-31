@@ -5,12 +5,13 @@ import { environmentConfig, loadDriverFiles, secretDigest, secretFields } from "
 import type { DriverSetting } from "./config";
 import aliyunOss from "./drivers/aliyunOss";
 import fnos from "./drivers/fnos";
+import qiniu from "./drivers/qiniu";
 import s3 from "./drivers/s3";
 import tencentCos from "./drivers/tencentCos";
 
 // 本文件在确定数据目录之前就会被加载，不能引用 conf 或其他依赖数据目录的模块；设置界面用到的读写在 settings.ts。
 // 云端存储是可插拔的驱动：内置驱动在这里登记（一家一个，互不相干），数据目录 storageDrivers/ 下的 <名称>.storage.ts 在启动时加载。
-const builtinDrivers = [aliyunOss, tencentCos, fnos, s3];
+const builtinDrivers = [aliyunOss, tencentCos, qiniu, fnos, s3];
 const drivers = new Map<string, StorageDriver>(builtinDrivers.map(driver => [driver.name, driver]));
 type RunningStorage = { driver: "local" } | { driver: string; config: Record<string, unknown> };
 let state: { running: RunningStorage; secretDigest: string; locked: boolean; projectsDirectory: string; unavailable: string; stale: boolean } = {
