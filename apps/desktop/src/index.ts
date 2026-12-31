@@ -365,7 +365,7 @@ async function start() {
     startupLog(`桌面服务：http://127.0.0.1:${connection.port} ${connection.remote ? "远程连接" : "本机服务"}`);
 
     let frame: ReturnType<NonNullable<typeof launcher>["embed"]>;
-    const mainWindow = earlyWindow ?? createMainWindow(getMainWindowUrl(connection.port, connection.remote), connection.multiTenant || useRemoteHome, Boolean(splash), connection.port);
+    const mainWindow = earlyWindow ?? createMainWindow(getMainWindowUrl(connection.port, connection.remote), connection.multiTenant, Boolean(splash), connection.port);
     if (earlyWindow) {
       // 原生外框已就绪时，WebView2 可先接收待导航地址，无需等待空白页回报。
       if (!launcher) {
@@ -598,7 +598,7 @@ async function start() {
       if (detail.type === "frameDrag" && frame && !splash && "resizeTop" in detail && typeof detail.resizeTop === "boolean") {
         frame.drag(detail.resizeTop);
       }
-      if (!connection.multiTenant && !useRemoteHome && handleTitleBarMessage(detail)) return;
+      if (!connection.multiTenant && handleTitleBarMessage(detail)) return;
       if (detail.type === "screenChanged") scheduleWindowAlignment?.();
       if (detail.type === "openExternal") openLink(detail);
     });
@@ -915,7 +915,7 @@ async function start() {
       // 主机直接打开后台登录地址，仍需管理员登录，不带桌面标记或原生特权。
       if (connection.multiTenant) return `http://127.0.0.1:${port}${app.locals.multiTenant.adminPath}`;
       // 亦山海漫剧云端模式：直接打开自有服务器成员登录页，账号数据都在服务器。
-      if (useRemoteHome) return remoteHomeUrl;
+      if (useRemoteHome) return `${remoteHomeUrl}?desktop=1&remote=1${frame ? "&nativeFrame=1" : ""}`;
       return `http://127.0.0.1:${port}/?desktop=1${frame ? "&nativeFrame=1" : ""}${remote ? "&remote=1" : ""}`;
     }
   } catch (error) {
