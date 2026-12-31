@@ -98,6 +98,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          $PSNativeCommandUseErrorActionPreference = $false
           $tag = "v$env:appVersion"
           $installer = "build/desktop/releases/$env:appVersion/yishanhai-$env:appVersion-Setup.exe"
           if (!(Test-Path -LiteralPath $installer)) { throw "找不到安装包：$installer" }
