@@ -345,7 +345,7 @@
           <button type="submit" class="sendPrompt" :disabled="sendDisabled" :aria-label="aiController ? '排队发送' : editingMessageId ? '重发消息' : '发送给 Agent'" :title="sendTitle"><icon-arrow-up :size="17" /></button>
           </div>
         </div>
-        <p v-if="getPlatformName() || !modelsLoading && !aiModels?.length" class="modelHint">{{ getPlatformName() ? '当前站点暂未开放白模预演的 Agent，请联系管理员' : !generateAi ? '独立预览不连接 AI，请在 Toonflow 节点中使用。' : '请先在 Toonflow 设置中配置文本模型。' }}</p>
+        <p v-if="!generateAi || !modelsLoading && !aiModels?.length" class="modelHint">{{ !generateAi ? '独立预览不连接 AI，请在 Toonflow 节点中使用。' : getPlatformName() ? '请先选择可用的文本模型，没有可选的模型时请联系管理员开通。' : '请先在 Toonflow 设置中配置文本模型。' }}</p>
         <p v-if="voiceActive" class="voiceStatus" role="status">{{ voiceState === 'stopping' ? '正在完成识别…' : '正在听，点击停止后发送' }}</p>
         <p v-if="imagesReading" class="imageStatus" role="status">正在读取图片…</p>
       </form>
@@ -5844,7 +5844,7 @@ async function hostExport({ items, sprite, longEdge, to }: StudioEventInput<"edi
 }
 async function hostAgentChat(args: StudioEventInput<"editorAgentChat">): Promise<HostResult> {
   if (disposed || !viewport) throw new Error("场景编辑器还没打开或已经关闭");
-  if (!props.generateAi) throw new Error(getPlatformName() ? "当前站点暂未开放白模预演的 Agent，请联系管理员" : "当前环境没有内置Agent");
+  if (!props.generateAi) throw new Error("当前环境没有内置 Agent（独立预览不连接 AI），请在 Toonflow 节点中使用");
   // 和对话框一样：回复期间可以排队或引导（只收文字）。
   if (aiController.value) {
     if (!args.whileRunning) throw new Error("内置Agent正在回复上一条：用editorWait等它做完、editorAgentStop停下，或带whileRunning=queue排队、steer引导");

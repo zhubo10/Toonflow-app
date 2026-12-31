@@ -42,12 +42,16 @@
       </el-dropdown>
     </nav>
     <template #actions>
-      <el-popover v-if="!publicWeb" trigger="click" placement="bottom-end" title="微信扫码加群或洽谈商务合作" :width="236">
+      <el-popover v-if="communityUrl" trigger="click" placement="bottom-end" title="扫码加入交流群" :width="236">
         <template #reference>
           <button type="button" class="actionButton">加入交流群</button>
         </template>
-        <q-r-code :value="communityUrl" :size="208" type="svg" color="#000000" bgColor="#ffffff" borderless role="img" aria-label="Toonflow 微信交流群与商务合作二维码" />
+        <q-r-code :value="communityUrl" :size="208" type="svg" color="#000000" bgColor="#ffffff" borderless role="img" aria-label="交流群二维码" />
       </el-popover>
+      <button v-if="readBalance" type="button" class="actionButton balanceButton" :title="balanceError || '点击刷新余额'" aria-label="刷新站内余额" @click="refreshBalance">
+        <span class="balanceLabel">余额</span>
+        <span class="balanceText">{{ balanceText || "—" }}</span>
+      </button>
       <providerBalances />
       <button type="button" class="actionButton iconButton" aria-label="按键指南" title="按键指南" aria-haspopup="dialog" @click="guideVisible = true">
         <icon-keyboard :size="18" aria-hidden="true" />
@@ -74,14 +78,15 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, ref, shallowRef, watch, type Component } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch, type Component } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import axios from "axios";
 import { ElMessage, type DropdownInstance } from "element-plus";
 import { QRCode } from "tdesign-vue-next";
 import { IconDots, IconHome, IconKeyboard, IconPuzzle, IconSettings, IconUsers, IconVector, IconX } from "@tabler/icons-vue";
 import titleBar from "@toonflow/title-bar/titleBar";
-import { brandLogo, brandName, customLogo, publicWeb } from "@/stores/multiTenant";
+import { brandLogo, brandName, communityUrl as siteCommunityUrl, customLogo, publicWeb } from "@/stores/multiTenant";
+import { useTenantIndicator } from "@/pages/multiTenant/tenantUi";
 import { hasDesktopUpdate } from "@/stores/desktopUpdate";
 import { settingsOpener } from "@/stores/settings";
 import shortcutGuide from "@/components/shortcutGuide.vue";
@@ -93,8 +98,54 @@ import useWorkspaceFiles, { canRevealWorkspaceFiles } from "@/lib/workspaceFiles
 
 defineProps<{ platform: "windows" | "mac" | "browser" }>();
 
-// 交流群是 Toonflow 官方的；多租户站点有自己的名称与标识，标题栏不显示这个入口。
-const communityUrl = "https://work.weixin.qq.com/u/vc66e4c7f8432af0d8?v=5.0.13.84802&bb=c03c3ad130";
+// 单机用官方交流群链接；多租户用管理员在后台设置的站点交流群链接，留空（或访客未下发）时不显示入口。
+const officialCommunityUrl = "https://work.weixin.qq.com/u/vc66e4c7f8432af0d8?v=5.0.13.84802&bb=c03c3ad130";
+const communityUrl = computed(() => publicWeb.value ? siteCommunityUrl.value : officialCommunityUrl);
+
+// 站内钱包余额与首页账号区共用同一指示器：管理员与单机模式下指示器不存在，按钮自动不显示。
+// settingsOpener 没有面板参数、定位不到设置账号页，点击余额改为刷新。
+const readBalance = useTenantIndicator("home.balance");
+const balanceText = ref("");
+const balanceError = ref("");
+let balanceController: AbortController | undefined;
+
+function indicatorChanged(event: Event) {
+  if ((event as CustomEvent).detail === "home.balance" && readBalance.value) void refreshBalance();
+}
+
+async function refreshBalance() {
+  balanceController?.abort();
+  const read = readBalance.value;
+  if (!read || document.hidden) return;
+  const request = new AbortController();
+  balanceController = request;
+  balanceError.value = "";
+  try {
+    const result = await read(request.signal);
+    if (!request.signal.aborted && readBalance.value === read) balanceText.value = result.text;
+  } catch (error) {
+    if (!request.signal.aborted) balanceError.value = error instanceof Error ? error.message : "加载余额失败，请刷新重试";
+  }
+}
+
+watch(readBalance, () => {
+  balanceController?.abort();
+  balanceText.value = "";
+  balanceError.value = "";
+  void refreshBalance();
+}, { flush: "sync", immediate: true });
+// 标题栏常驻：窗口获得焦点或页面重新可见时刷新余额，钱包变动时由指示器事件通知刷新。
+onMounted(() => {
+  window.addEventListener("toonflow:tenant-indicator-changed", indicatorChanged);
+  window.addEventListener("focus", refreshBalance);
+  document.addEventListener("visibilitychange", refreshBalance);
+});
+onBeforeUnmount(() => {
+  balanceController?.abort();
+  window.removeEventListener("toonflow:tenant-indicator-changed", indicatorChanged);
+  window.removeEventListener("focus", refreshBalance);
+  document.removeEventListener("visibilitychange", refreshBalance);
+});
 const workspaceStore = useWorkspaceStore();
 const route = useRoute();
 const router = useRouter();
@@ -459,6 +510,30 @@ function handleMenuCommand(command: "rename" | "reveal" | "toggleMaximize") {
 
     // 徽标默认是行内块，图标下方会留出文字基线的空隙，导致图标比旁边的按钮高。
     .el-badge { display: flex; }
+  }
+}
+
+// 站内余额与供应商余额同为胶囊按钮；金额过长时截断，不挤压标题栏其余按钮。
+.balanceButton {
+  flex: none;
+  gap: 6px;
+  color: var(--el-text-color-primary);
+  font-variant-numeric: tabular-nums;
+  background: var(--el-fill-color-light);
+  border-radius: 14px;
+
+  &:hover { background: var(--el-fill-color); }
+
+  .balanceLabel {
+    color: var(--el-text-color-secondary);
+    font-size: 12px;
+  }
+
+  .balanceText {
+    max-width: 120px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 }
 

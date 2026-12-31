@@ -7,7 +7,7 @@ import { storageWriteBlock, readStorageSettings } from "@/utils/storage/settings
 import { requireAdmin } from "./control";
 import { deploymentBlock, hasOtherInstances } from "./deployment";
 import { readHost } from "./host";
-import { checkSitePackage, type SitePackage } from "./sitePackage";
+import type { SitePackage } from "./sitePackage";
 import type { SiteRuntime } from "./siteRuntime";
 import { hasPendingWrites } from "./transfer";
 
@@ -37,7 +37,8 @@ function conflict(message: string): never {
 export async function systemUpdate(req: Request) {
   requireAdmin(req);
   const { desktop, appVersion } = req.app.locals;
-  if (!desktop) return { version: appVersion, ...state };
+  // 亦山海定制版站点不查官方更新：未检查过的 idle 也直接报 current，不改模块级初值以免串桌面分支。
+  if (!desktop) return state.phase === "idle" ? { version: appVersion, phase: "current" as const, message: "亦山海定制版：站点由管理员手动部署更新，不检查官方更新。" } : { version: appVersion, ...state };
   const info = await getDesktopUpdate(req);
   if (info.installFailure) {
     req.app.locals.multiTenant.restarting = false;
@@ -53,7 +54,7 @@ export async function systemUpdate(req: Request) {
 }
 
 async function check(req: Request) {
-  const { desktop, appVersion, siteRuntime } = req.app.locals;
+  const { desktop } = req.app.locals;
   if (desktop) {
     await checkDesktopUpdate(req);
     const info = await getDesktopUpdate(req);
@@ -77,16 +78,8 @@ async function check(req: Request) {
     };
     return;
   }
-  const runtime: SiteRuntime | undefined = siteRuntime;
-  const pkg = await checkSitePackage(appVersion, runtime?.source, runtime?.localDirectory);
-  if (!pkg) {
-    state = { phase: "current", message: runtime?.source === "local" ? "未找到适用的新版站点包。请将当前架构的站点包和同名 .sha256 文件放入站点安装目录，Docker 部署请放入数据卷根目录。" : undefined };
-  } else if (!runtime || await hasOtherInstances()) {
-    state = { phase: "unavailable", latestVersion: pkg.version, message: "源码、集群或其他进程托管的站点，请在主机上统一更新。" };
-  } else {
-    candidate = pkg;
-    state = { phase: "available", latestVersion: pkg.version };
-  }
+  // 亦山海定制版止血：站点不查官方站点包，candidate 永不置位、phase 永不 available，apply 恒 409。
+  state = { phase: "current", message: "亦山海定制版：站点由管理员手动部署更新，不检查官方更新。" };
 }
 
 export function checkSystemUpdate(req: Request) {

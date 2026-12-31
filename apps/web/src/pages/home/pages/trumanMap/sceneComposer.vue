@@ -17,7 +17,7 @@
       </div>
       <button v-if="!sceneDirectory" class="generateButton" type="button" :disabled="busy" @click="folderPicker?.chooseDirectory()">
         <icon-folder :size="14" aria-hidden="true" />
-        <span>选择文件夹</span>
+        <span>{{ publicWeb ? "选择项目" : "选择文件夹" }}</span>
       </button>
       <button v-else class="generateButton" type="button" :disabled="!canGenerate" :aria-busy="generating" @click="emit('generate')">
         <icon-player-play-filled :size="14" aria-hidden="true" />
@@ -45,6 +45,7 @@ import attachmentList from "@/components/agent/attachmentList.vue";
 import type { AgentAttachment } from "@/components/agent/types";
 import modelPopover from "@/components/modelPopover.vue";
 import workspacePicker from "../../workspacePicker.vue";
+import { publicWeb } from "@/stores/multiTenant";
 
 defineProps<{ attachments?: AgentAttachment[]; busy?: boolean; generating?: boolean; canGenerate?: boolean; hideModelPicker?: boolean }>();
 const emit = defineEmits<{ paste: [event: ClipboardEvent]; remove: [index: number]; generate: [] }>();

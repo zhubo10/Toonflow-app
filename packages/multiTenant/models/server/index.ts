@@ -96,8 +96,10 @@ export const platformModelService = {
 } satisfies PlatformModels<ModelRoute>;
 
 // 对话、接口文档和手动试跑可能包含敏感信息，不写进后台操作日志。正式保存仍沿用供应商管理接口。
+// singleAgent 五个接口管理员与成员共用入口：管理员走供应商／支付助手，成员只能建绑定本人项目的白模工作区会话，
+// 角色分叉与工具过滤在 create 路由和 utils/singleAgent 里校验，通用助手不因此对成员开放。
+const singleAgentRequests = ["create", "run", "control", "answer", "toolResult"].map(name => `POST /api/singleAgent/${name}`);
 const assistantRequests = [
-  ...["create", "run", "control", "answer", "toolResult"].map(name => `POST /api/singleAgent/${name}`),
   "POST /api/browser/input", "POST /api/providers/media/validate", "POST /api/providers/debug/run",
 ];
 
@@ -113,9 +115,9 @@ export default {
   },
   hostAccess: {
     admin: ["GET /api/singleAgent/providerTools", "GET /api/browser/stream", "POST /api/providers/models", ...assistantRequests],
-    unaudited: ["POST /api/providers/models", ...assistantRequests],
-    // 平台模型目录：页面外壳启动要读，管理员与成员都能读。
-    shared: ["GET /api/ai/models", "GET /api/ai/media/models"],
+    unaudited: ["POST /api/providers/models", ...singleAgentRequests, ...assistantRequests],
+    // 平台模型目录：页面外壳启动要读，管理员与成员都能读。singleAgent 入口共用，能力按角色在服务端分叉（见上）。
+    shared: ["GET /api/ai/models", "GET /api/ai/media/models", ...singleAgentRequests],
     // 成员的模型调用：文本生成、媒体报价与生成、本人任务的状态与取消。
     user: ["generate", "media/price", "media/generate", "media/tasks/status", "media/tasks/cancel"].map(name => `POST /api/ai/${name}`),
   },

@@ -30,6 +30,12 @@ const inputSchema = z.strictObject({
 export default Router().post("/", validateFields(inputSchema.shape), async (req, res) => {
   u.mcpControl.assertAppRequest(req);
   const input = inputSchema.parse(req.body);
+  // 先按所属账号校验会话；成员白模会话每轮再按项目编号复核归属与空间，项目被删、移出共享或空间已满时不再继续。
+  const info = u.singleAgent.sessionInfo(input.sessionId);
+  if (info.kind === "memberWorkspace" && info.projectId) {
+    await u.workspace.resolveWorkspace(req, info.projectId);
+    await u.workspace.assertStorageAvailable(req);
+  }
   const purpose = u.singleAgent.modelPurpose(input.sessionId);
   await getAgentModelConfiguration(input.providerId, input.modelId, input.thinkingLevel, purpose);
   const controller = new AbortController();

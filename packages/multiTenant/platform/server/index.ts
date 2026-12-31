@@ -9,12 +9,13 @@ import { isEnabled } from "@toonflow/multi-tenant-scaffold/host/mode";
 const platform = createPlatform(dataDirectory);
 
 // 平台设置模块的 HTTP 适配：站点设置与图片、创作端维护、操作日志。业务规则在 platform 子包。
-// 页面拿到的站点信息：名称留空时由页面使用默认名称；图片地址带版本号，更换后地址随之变化。公告只给已登录的账号。
+// 页面拿到的站点信息：名称留空时由页面使用默认名称；图片地址带版本号，更换后地址随之变化。公告与交流群链接只给已登录的账号。
 // 只返回站点上传的配图地址，默认胶片由 Web 展示。
 function siteInfo(site: SiteSnapshot, user: Identity | null) {
   return {
     name: site.settings.siteName, logoUrl: site.hasLogo ? `/api/multiTenant/platform/logo?v=${site.revision}` : "",
     announcement: user ? site.settings.announcement : "",
+    communityUrl: user ? site.settings.communityUrl : "",
     defaults: user ? site.settings.defaults : { ui: site.settings.defaults.ui, general: {} },
     loginImageUrl: site.hasLoginImage ? `/api/multiTenant/platform/loginImage?v=${site.revision}` : "",
   };
@@ -37,7 +38,7 @@ export async function saveSite(req: Request, settings: SiteSettings, images: Sit
 // 创作端要用站点名称的地方（例如多租户 Agent 的默认提示词）从这里读，没有设置时与页面一样叫 Toonflow。
 export async function readSiteName() {
   const site = await accessControl(() => platform.site.read());
-  return site.settings.siteName || "Toonflow";
+  return site.settings.siteName || "亦山海漫剧";
 }
 
 // 标识与登录页图片在登录页就要显示，不要求登录；单机模式没有这些图片。

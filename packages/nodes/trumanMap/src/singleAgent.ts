@@ -273,7 +273,7 @@ export async function runHolodeckAgent(input: {
       tools: [...hostTools, ...(lifeOnly ? [] : [{ plugin: "trumanMap", names: ["kilnPrepare", "kilnTool", "kilnExport"] }]), ...input.tools.map(({ name, description, parameters }) => ({ name, description, parameters, executionMode: "sequential" }))],
     }, AbortSignal.timeout(20000));
     const missingNodeService = (error: unknown) => error instanceof Error && "path" in error && error.path === "create" && "status" in error && error.status === 400 && "rawMessage" in error && error.rawMessage === "工具插件 trumanMap 未安装或未启用";
-    // 403 是当前账号或站点没开放内置 Agent（多租户下 singleAgent 保持 403），和宿主工具无关，去掉宿主工具重试也一样被拒。
+    // 403 是账号权限或模型未开通等真权限问题，和宿主工具无关，去掉宿主工具重试也一样被拒。
     const forbidden = (error: unknown) => error instanceof Error && "status" in error && error.status === 403;
     // 宿主工具插件没接上（刚被停用、载入失败、和场景工具重名）：去掉它们重建，场景工具照常用，不让整轮失败。
     const openSession = async () => {
@@ -288,7 +288,7 @@ export async function runHolodeckAgent(input: {
     // 建模工具随宿主内置安装；被卸载或停用时提示到插件市场处理，不再由节点自行安装。
     const session = await openSession().catch((error: unknown) => {
       if (missingNodeService(error)) throw new Error(getPlatformName() ? "建模工具“白模预演TrumanMap”未安装或已停用，请联系管理员启用" : "建模工具“白模预演TrumanMap”未安装或已停用，请在“设置 → 插件市场”中启用后重试");
-      if (forbidden(error) && getPlatformName()) throw new Error("当前站点暂未开放白模预演的 Agent，请联系管理员");
+      if (forbidden(error) && getPlatformName()) throw new Error("当前账号没有使用白模预演 Agent 的权限，或所选模型未开通，请联系管理员确认权限与模型开通情况后重试");
       throw error;
     });
     if (!session.sessionId || typeof session.sessionId !== "string") throw new Error("宿主未返回有效的 Agent 会话");

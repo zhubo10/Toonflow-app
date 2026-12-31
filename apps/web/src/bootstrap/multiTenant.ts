@@ -30,7 +30,7 @@ export async function initializeMultiTenant(): Promise<{ session: Session; app?:
   function applySession(value: Session) {
     current.value = value;
     // 会话整份替换，撤掉的模块不保留旧配置。
-    applySite(value.site ?? { name: "", logoUrl: "", announcement: "", loginImageUrl: "" });
+    applySite(value.site ?? { name: "", logoUrl: "", announcement: "", loginImageUrl: "", communityUrl: "" });
     memberSession.value = value.user?.role === "user" ? value : undefined;
   }
   const { startTenantModules } = await import("@/pages/multiTenant/runtime");

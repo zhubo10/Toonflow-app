@@ -24,7 +24,7 @@
     <sceneComposer v-if="agentAvailable" ref="composer" v-model="prompt" v-model:directory="sceneDirectory" v-model:selectedModel="selectedModel" v-model:reasoningEffort="reasoningEffort"
       v-model:aspectRatio="aspectRatio" v-model:duration="duration" :busy="busy" :canGenerate="canGenerate" :generating="generating" :attachments="imagePreviews"
       @paste="pasteImages" @remove="images.splice($event, 1)" @generate="generate" />
-    <p v-if="agentAvailable && !sceneDirectory" class="folderHint" role="status">请先选择一个空文件夹，白模场景和导出的素材会保存在这里。</p>
+    <p v-if="agentAvailable && !sceneDirectory" class="folderHint" role="status">{{ publicWeb ? "请先选择一个空项目，白模场景和导出的素材会保存在该项目中。" : "请先选择一个空文件夹，白模场景和导出的素材会保存在这里。" }}</p>
 
     <div v-if="agentAvailable" class="suggestions" role="group" aria-label="示例描述">
       <button v-for="option in suggestionOptions" :key="option.label" class="suggestion" type="button" @click="prompt = translate(option.label)">
@@ -67,6 +67,7 @@ import { imageTypes, validatePromptImages } from "@toonflow/node-truman-map/prom
 import axios from "axios";
 import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { publicWeb } from "@/stores/multiTenant";
+import { useTenantFeature } from "@/pages/multiTenant/tenantUi";
 import { ElMessage, ElMessageBox } from "element-plus";
 import { IconCube, IconFolderOpen, IconPencil, IconTrash } from "@tabler/icons-vue";
 import sceneComposer, { durationOptions } from "./sceneComposer.vue";
@@ -86,8 +87,10 @@ const emit = defineEmits<{ back: [] }>();
 const { tabs, activePanelTab, openWorkspace, showPanelTab, closePanelTab } = usePanelWorkspaces("trumanMap", () => emit("back"));
 const scenes = ref<InstanceType<typeof sceneProject>[]>([]);
 const workspaceStore = useWorkspaceStore();
-// 白模插件的生成入口依赖 singleAgent，成员端只有普通画布对话，不能发送预演请求。
-const agentAvailable = computed(() => !publicWeb.value);
+// 生成入口依赖 Agent 与模型目录：单机恒可用，多租户两者都可用时才显示，与首页的判断一致。
+const agentPanel = useTenantFeature("agent.panel");
+const modelCatalog = useTenantFeature("models.catalog");
+const agentAvailable = computed(() => !publicWeb.value || agentPanel.value && modelCatalog.value);
 const picker = ref<InstanceType<typeof workspacePicker>>();
 // 列表只负责选目录。编辑器随标签常驻，只有前台正在加载的场景需要全屏遮罩。
 const preparing = ref(false);
@@ -132,7 +135,7 @@ async function openScene(directory: string, trigger?: HTMLElement, request?: Sce
     // 打开时才载入 three 等节点运行时。用工作区返回的规范目录去重，路由中只出现标签的随机标识。
     const [listing, page] = await Promise.all([useWorkspaceFiles(directory).list("", signal), import("./sceneProject.vue")]);
     if (signal.aborted) return;
-    if (request && !listing.empty) return void ElMessage.warning("该文件夹不为空，请重新选择空文件夹；已有场景请在“我的白模场景”里打开。");
+    if (request && !listing.empty) return void ElMessage.warning(publicWeb.value ? "该项目不为空，请重新选择空项目；已有场景请在“我的白模场景”里打开。" : "该文件夹不为空，请重新选择空文件夹；已有场景请在“我的白模场景”里打开。");
     const id = listing.directory;
     const hasScene = listing.entries.some(entry => entry.path === projectPath && entry.type === "file");
     if (!hasScene && publicWeb.value && !creating.value) {
@@ -185,7 +188,7 @@ const pendingPastes = ref(0);
 const selectedModel = ref("");
 const reasoningEffort = ref("");
 const composer = ref<InstanceType<typeof sceneComposer>>();
-// 首页输入框选的场景文件夹；“生成预演”在这里新建场景并把描述发给内置 Agent。
+// 首页输入框选的场景目录（多租户下是项目）；“生成预演”在这里新建场景并把描述发给内置 Agent。
 const sceneDirectory = ref("");
 const generating = ref(false);
 const busy = computed(() => creating.value || generating.value || preparing.value || !!picker.value?.selecting || !!composer.value?.selecting);
@@ -225,7 +228,7 @@ async function pasteImages(event: ClipboardEvent) {
   }
 }
 
-// 和首页新建项目一致：只用空文件夹新建，已有场景从“我的白模场景”打开。
+// 和首页新建项目一致：只用空目录（多租户下是空项目）新建，已有场景从“我的白模场景”打开。
 async function generate() {
   if (!canGenerate.value) return;
   generating.value = true;

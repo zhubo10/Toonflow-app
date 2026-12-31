@@ -73,6 +73,8 @@ const cloudReadyRoutes = new Set([...["check", "clone", "processvideo", "process
   // 对话：会话记录经 agent/runtime/sessionStore.ts 写进存储；定时任务不在此列。
   // ffmpeg：@toonflow/ffmpeg 经本机临时目录执行再写回存储。
   "/api/ffmpeg/execute", "/api/collab/commit",
+  // 白模工作区会话：create 按项目编号解析目录、run 每轮复核归属，工具经工作区文件接口读写存储。
+  "/api/singleagent/create", "/api/singleagent/run",
   ...(isEnabled() ? ["processaudio", "processimage", "processvideo", "previewsubtitles"].map(name => `/api/localmodels/${name}`) : []),
   "/api/agent", ...["answer", "branch", "canvasresult", "command", "create", "get", "list", "mentionsource", "message", "queue", "queue/steer", "rename", "skills", "stop"]
     .map(name => `/api/agent/${name}`)]);

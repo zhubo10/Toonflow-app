@@ -215,7 +215,7 @@ export function createAgentToolContext(cwd: string, config: Record<string, unkno
 // pluginDeveloper 会往平台里安装插件并在服务器上执行构建；browser、webFetch 会从服务器发起任意网址的请求，能探到主机所在的内网；
 // assetOperator 可以直接读写整个素材库；ffmpeg 按模型给的参数在服务器上执行。
 // 管理员自己安装的第三方工具不在此列。新增内置工具时要先判断是否该加进来。
-const multiTenantBlockedTools = new Set(["pluginDeveloper", "browser", "webFetch", "assetOperator", "ffmpeg"]);
+export const multiTenantBlockedTools = new Set(["pluginDeveloper", "browser", "webFetch", "assetOperator", "ffmpeg"]);
 
 export async function createAgentTools(cwd: string, canvas?: CanvasContext, question?: QuestionContext, includeMcp = true): Promise<ToolDefinition[]> {
   // 多租户下插件由管理员在插件市场统一安装，对话里不提供“自己装插件”的工具，也不接外部 MCP 服务。

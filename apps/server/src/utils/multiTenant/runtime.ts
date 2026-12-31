@@ -125,13 +125,15 @@ async function authorize(req: Request, res: Response, next: NextFunction, path: 
   await modules.dbDriver.assertReady();
   const needs = (key: "requiresFiles" | "requiresWorkspace") => registrations.some(module =>
     module[key]?.some(prefix => path === prefix || path.startsWith(prefix + "/")));
-  if (/^\/api\/(workspaces|assets|agent|ai)(\/|$)/.test(path) || needs("requiresFiles")) {
+  // singleAgent 的 create/run：成员白模会话要解析项目目录并调用模型，与画布对话同等做能力门禁；
+  // control/answer/toolResult 只操作进程内会话，不在此列。
+  if (/^\/api\/(workspaces|assets|agent|ai|singleagent\/(create|run))(\/|$)/.test(path) || needs("requiresFiles")) {
     await modules.fileDriver.assertReady();
   }
-  if (!hasCapability("workspace.projects") && (/^\/api\/(workspaces|agent)(\/|$)/.test(path) || needs("requiresWorkspace"))) {
+  if (!hasCapability("workspace.projects") && (/^\/api\/(workspaces|agent|singleagent\/(create|run))(\/|$)/.test(path) || needs("requiresWorkspace"))) {
     throw Object.assign(new Error("工作区暂不可用"), { status: 503 });
   }
-  if (/^\/api\/(agent|ai\/(generate|media\/generate))(\/|$)/.test(path)) {
+  if (/^\/api\/(agent|ai\/(generate|media\/generate)|singleagent\/(create|run))(\/|$)/.test(path)) {
     await modules.execution.assertReady();
   }
   if (access.isPublic(request)) return next();

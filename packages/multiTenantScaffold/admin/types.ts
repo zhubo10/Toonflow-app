@@ -5,7 +5,7 @@ import type { RouteRecordRaw } from "vue-router";
 
 // 页面上显示的站点信息：名称留空表示使用默认名称，图片地址留空表示使用默认标识。
 export type SiteDefaults = { ui: Record<string, unknown>; general: Record<string, unknown> };
-export type SiteInfo = { name: string; logoUrl: string; announcement: string; loginImageUrl?: string; defaults?: SiteDefaults };
+export type SiteInfo = { name: string; logoUrl: string; announcement: string; loginImageUrl?: string; communityUrl: string; defaults?: SiteDefaults };
 export type AdminRequest = <T>(config: {
   method: "GET" | "POST" | "PUT" | "DELETE";
   url: string;

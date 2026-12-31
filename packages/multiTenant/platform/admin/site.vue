@@ -16,7 +16,7 @@
       </template>
       <div v-if="setupStep" class="brandSetup">
         <label for="siteName">{{ translate("站点名称") }}</label>
-        <el-input id="siteName" v-model="form.siteName" size="large" clearable :disabled="saving || reading" :maxlength="32" placeholder="Toonflow" autocomplete="off" />
+        <el-input id="siteName" v-model="form.siteName" size="large" clearable :disabled="saving || reading" :maxlength="32" placeholder="亦山海漫剧" autocomplete="off" />
         <div class="brandImages">
           <div v-for="item in pictures" :key="item.name" class="picture">
             <button class="upload" type="button" :disabled="saving || reading" :title="item.hint" @click="item.input?.click()">
@@ -38,7 +38,14 @@
             <label class="rowTitle" for="siteName">{{ translate("站点名称") }}</label>
             <p id="siteNameHint" class="description">{{ translate("显示在登录页、侧栏和浏览器标签上，留空则使用默认名称。") }}</p>
           </div>
-          <el-input id="siteName" v-model="form.siteName" class="rowInput" :maxlength="32" placeholder="Toonflow" autocomplete="off" aria-describedby="siteNameHint" />
+          <el-input id="siteName" v-model="form.siteName" class="rowInput" :maxlength="32" placeholder="亦山海漫剧" autocomplete="off" aria-describedby="siteNameHint" />
+        </div>
+        <div class="settingRow">
+          <div class="settingInfo">
+            <label class="rowTitle" for="siteCommunityUrl">{{ translate("交流群链接") }}</label>
+            <p id="siteCommunityUrlHint" class="description">{{ translate("填写后，成员标题栏显示「加入交流群」入口并以二维码展示此链接；留空则不显示。仅支持 https 链接。") }}</p>
+          </div>
+          <el-input id="siteCommunityUrl" v-model="form.communityUrl" class="rowInput" :maxlength="2048" placeholder="https://" autocomplete="off" aria-describedby="siteCommunityUrlHint" />
         </div>
         <div class="settingRow">
           <div class="settingInfo">
@@ -119,7 +126,7 @@ import "element-plus/es/components/skeleton/style/css";
 
 type ImageName = "logo" | "loginImage";
 type Image = { type: string; data: string };
-type SiteSnapshot = { settings: { siteName: string; announcement: string; defaults: SiteDefaults }; logoUrl: string; loginImageUrl: string; revision: number };
+type SiteSnapshot = { settings: { siteName: string; announcement: string; communityUrl: string; defaults: SiteDefaults }; logoUrl: string; loginImageUrl: string; revision: number };
 const props = defineProps<{ request: AdminRequest; enabled: boolean; saving: boolean; creationUrl: string; setupStep?: string; inSetupFlow?: boolean }>();
 const emit = defineEmits<{ sessionExpired: [] }>();
 const shell = inject(adminShellKey);
@@ -128,7 +135,7 @@ const router = useRouter();
 const { section: selectedSection, selectSection } = useAdminSection(["brand", "general", "notice"]);
 const section = computed(() => props.setupStep ? "brand" : selectedSection.value);
 const limits: Record<ImageName, number> = { logo: 512 * 1024, loginImage: 5 * 1024 * 1024 };
-const form = reactive<SiteSnapshot["settings"]>({ siteName: "", announcement: "", defaults: { ui: {}, general: {} } });
+const form = reactive<SiteSnapshot["settings"]>({ siteName: "", announcement: "", communityUrl: "", defaults: { ui: {}, general: {} } });
 const snapshot = ref<SiteSnapshot>();
 // 图片：undefined 表示不改动，null 表示恢复默认，对象是新选择的图片。
 const changes = reactive<Record<ImageName, Image | null | undefined>>({ logo: undefined, loginImage: undefined });
@@ -136,7 +143,7 @@ const changedSections = computed(() => {
   const saved = snapshot.value?.settings;
   if (!saved) return [];
   const labels: string[] = [];
-  if (form.siteName.trim() !== saved.siteName || changes.logo !== undefined || changes.loginImage !== undefined) labels.push(translate("站点外观"));
+  if (form.siteName.trim() !== saved.siteName || form.communityUrl.trim() !== (saved.communityUrl ?? "") || changes.logo !== undefined || changes.loginImage !== undefined) labels.push(translate("站点外观"));
   if (defaultsChanged(form.defaults.ui, saved.defaults.ui) || defaultsChanged(form.defaults.general, saved.defaults.general)) labels.push(translate("通用设置"));
   if (form.announcement.trim() !== saved.announcement) labels.push(translate("成员公告"));
   return labels;
@@ -182,6 +189,8 @@ function errorMessage(cause: unknown, fallback: string) {
 function apply(value: SiteSnapshot) {
   snapshot.value = value;
   Object.assign(form, value.settings);
+  // 旧版服务端返回的设置没有交流群链接，按留空处理，避免沿用上一次的输入。
+  form.communityUrl = value.settings.communityUrl ?? "";
   Object.assign(changes, { logo: undefined, loginImage: undefined });
   loaded.value = true;
 }
@@ -226,14 +235,14 @@ async function save() {
     const result = await props.request<SiteSnapshot>({
       method: "PUT", url: "/api/multiTenant/platform/site/save", signal: controller.signal,
       data: {
-        settings: { siteName: form.siteName.trim(), announcement: form.announcement.trim(), defaults: form.defaults }, expectedRevision: snapshot.value.revision,
+        settings: { siteName: form.siteName.trim(), announcement: form.announcement.trim(), communityUrl: form.communityUrl.trim(), defaults: form.defaults }, expectedRevision: snapshot.value.revision,
         ...changes.logo === undefined ? {} : { logo: changes.logo }, ...changes.loginImage === undefined ? {} : { loginImage: changes.loginImage },
       },
     });
     apply(result);
     shell?.siteChanged({
       name: result.settings.siteName, logoUrl: result.logoUrl, loginImageUrl: result.loginImageUrl,
-      announcement: result.settings.announcement, defaults: result.settings.defaults,
+      announcement: result.settings.announcement, communityUrl: result.settings.communityUrl ?? "", defaults: result.settings.defaults,
     });
     ElMessage.success(translate("已保存"));
   } catch (cause) { if (!controller.signal.aborted) formError.value = errorMessage(cause, translate("保存失败，请重试")); }

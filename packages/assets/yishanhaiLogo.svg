@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="亦山海漫剧">
+  <path fill="#073b3a" d="M72 0h368a72 72 0 0 1 72 72v368a72 72 0 0 1-72 72H72a72 72 0 0 1-72-72V72a72 72 0 0 1 72-72Z"/>
+  <path fill="#d9b26a" d="M398 78a17 17 0 1 0 0 34 17 17 0 0 0 0-34Z"/>
+  <path fill="none" stroke="#d9b26a" stroke-width="22" stroke-linecap="round" stroke-linejoin="round" d="M76 318 176 188l52 68 28-124 28 124 52-68 100 130"/>
+  <path fill="none" stroke="#d9b26a" stroke-width="18" stroke-linecap="round" d="M256 238v96"/>
+  <path fill="none" stroke="#e8c987" stroke-width="20" stroke-linecap="round" d="M92 366c58-26 118-26 164 8 46-34 106-34 164-8"/>
+  <path fill="none" stroke="#d9b26a" stroke-width="18" stroke-linecap="round" d="M92 408c58-26 118-26 164 8 46-34 106-34 164-8M256 374v42"/>
+</svg>

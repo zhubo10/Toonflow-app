@@ -6,7 +6,7 @@ import { createAgentSession, DefaultResourceLoader, SessionManager, SettingsMana
 import type { AgentSession, ToolDefinition } from "@earendil-works/pi-coding-agent";
 import type { ImageContent } from "@earendil-works/pi-ai";
 import type { QuestionContext } from "@toonflow/tools-scaffold/runtime";
-import { createAgentToolContext } from "@/agent/tools";
+import { createAgentToolContext, multiTenantBlockedTools } from "@/agent/tools";
 import { createAgentModel } from "@/agent/runtime/model";
 import { configureAgentRequests } from "@/agent/runtime/requests";
 import { getToolResultText } from "@/agent/runtime/sessions";
@@ -41,9 +41,15 @@ type RunState = {
   questionIds: Set<string>;
   clientCalls: Map<string, ClientCall>;
 };
+// 会话种类：adminAssistant 是管理员的供应商／支付助手（私有临时目录、站点付费）；
+// memberWorkspace 是成员的白模工作区会话（绑定本人项目、平台路由扣成员钱包）；
+// standalone 是单机临时对话，保持原行为。ownerId 是多租户下的所属账号，单机为空。
+export type SingleSessionKind = "adminAssistant" | "memberWorkspace" | "standalone";
 type SingleSession = {
   id: string;
-  adminId?: string;
+  kind: SingleSessionKind;
+  ownerId?: string;
+  projectId?: string;
   paymentAssistant: boolean;
   idleTimer?: ReturnType<typeof setTimeout>;
   cwd: string;
@@ -59,11 +65,9 @@ type SingleSession = {
 // ACT: 临时对话只在当前进程内保存，多实例依赖部署入口的会话保持，切换实例后需重开助手。
 const sessions = new Map<string, SingleSession>();
 
-function assistantOwner() {
-  if (!isMultiTenantEnabled()) return;
-  const actor = currentIdentity();
-  if (actor?.role !== "admin") throw Object.assign(new Error("仅管理员可使用后台助手"), { status: 403 });
-  return actor.id;
+// 当前请求的所属账号编号：单机为空；多租户下未登录也返回空，由会话归属比对统一按不存在处理，不泄露会话是否存在。
+function currentOwnerId() {
+  return isMultiTenantEnabled() ? currentIdentity()?.id : undefined;
 }
 
 function validatePaymentText(text: string) {
@@ -74,17 +78,24 @@ function validatePaymentText(text: string) {
 
 function getSession(sessionId: string) {
   const session = sessions.get(sessionId);
-  if (!session || session.closed || session.adminId !== assistantOwner()) throw Object.assign(new Error("临时对话不存在或已关闭，请重新打开助手"), { status: 404 });
+  if (!session || session.closed || session.ownerId !== currentOwnerId()) throw Object.assign(new Error("临时对话不存在或已关闭，请重新打开助手"), { status: 404 });
   return session;
 }
 
+// 只有管理员助手走站点付费的 providerAssistant 用途；成员白模会话不带用途，走平台路由扣成员钱包；单机同样不带。
 export function modelPurpose(sessionId: string) {
-  return getSession(sessionId).adminId ? "providerAssistant" : undefined;
+  return getSession(sessionId).kind === "adminAssistant" ? "providerAssistant" : undefined;
+}
+
+// run 路由每轮复核用：先按所属账号校验会话，再把种类与项目编号交给路由复核项目归属。
+export function sessionInfo(sessionId: string) {
+  const session = getSession(sessionId);
+  return { kind: session.kind, projectId: session.projectId };
 }
 
 function expireWhenIdle(session: SingleSession) {
-  if (!session.adminId || session.closed) return;
-  // 直接关闭网页时可能收不到 close，空闲半小时后释放临时目录和浏览器。
+  if (session.kind === "standalone" || session.closed) return;
+  // 直接关闭网页时可能收不到 close，空闲半小时后释放会话（管理员助手连临时目录和浏览器一起释放，成员会话只释放会话本身）。
   session.idleTimer = setTimeout(() => {
     void disposeSession(session).catch(error => console.error("清理后台助手失败", error));
   }, 30 * 60 * 1000);
@@ -141,15 +152,57 @@ function createClientTool(session: SingleSession, descriptor: SingleAgentToolDes
   };
 }
 
+// 管理员助手专属的前端工具名，成员会话一律拒绝，避免借同名描述符冒充助手通道。
+const reservedClientTools = new Set(["readProviderSource", "submitProvider", "readPaymentSource", "submitPayment"]);
+// 每位成员同时保留的白模工作区会话上限，空闲 30 分钟自动释放。
+const memberSessionLimit = 2;
+
+function validateMemberTools(tools: (SingleAgentToolReference | SingleAgentToolDescriptor)[]) {
+  for (const tool of tools) {
+    if (typeof tool === "string") {
+      // 字符串是宿主工具插件名，与画布 Agent 同口径：黑名单（浏览器、插件开发等）不给成员，askUser 等其余可用。
+      if (multiTenantBlockedTools.has(tool) || reservedClientTools.has(tool)) {
+        throw Object.assign(new Error(`当前账号不能使用工具 ${tool}`), { status: 403 });
+      }
+    } else if ("name" in tool) {
+      // 描述符是前端执行的世界工具，只挡管理员助手的保留名。
+      if (reservedClientTools.has(tool.name)) throw Object.assign(new Error(`当前账号不能使用工具 ${tool.name}`), { status: 403 });
+    } else {
+      // 指定插件／节点的引用只开放白模的 trumanMap（kiln 三件套），不让成员点名其他插件的服务端工具。
+      const pluginName = "node" in tool ? tool.node : tool.plugin;
+      if (pluginName !== "trumanMap") throw Object.assign(new Error(`当前账号不能使用工具插件 ${pluginName}`), { status: 403 });
+    }
+  }
+}
+
 export async function create(options: {
   tools: (SingleAgentToolReference | SingleAgentToolDescriptor)[];
   directory?: string;
   systemPrompt?: string;
+  // 多租户下由 create 路由按登录角色传入，并与当前身份复核一致；单机不传。
+  ownerId?: string;
+  kind?: SingleSessionKind;
+  projectId?: string;
 }, signal?: AbortSignal) {
   signal?.throwIfAborted();
-  const adminId = assistantOwner();
-  const paymentAssistant = !!adminId && options.tools.some(tool => typeof tool === "object" && "name" in tool && tool.name === "readPaymentSource");
-  if (adminId) {
+  let kind: SingleSessionKind = "standalone";
+  let ownerId: string | undefined;
+  let projectId: string | undefined;
+  if (isMultiTenantEnabled()) {
+    const actor = currentIdentity();
+    if (!actor) throw Object.assign(new Error("请先登录 Toonflow"), { status: 401 });
+    kind = actor.role === "admin" ? "adminAssistant" : "memberWorkspace";
+    // 路由传入的种类与所属账号必须和登录身份一致，通用助手不因入口共用而对成员开放。
+    if (options.kind !== kind || options.ownerId !== actor.id) throw Object.assign(new Error("当前账号尚未开放此功能"), { status: 403 });
+    ownerId = actor.id;
+    if (kind === "memberWorkspace") {
+      if (!options.directory || !options.projectId) throw Object.assign(new Error("白模工作区会话需要指定项目"), { status: 403 });
+      projectId = options.projectId;
+      validateMemberTools(options.tools);
+    }
+  }
+  const paymentAssistant = kind === "adminAssistant" && options.tools.some(tool => typeof tool === "object" && "name" in tool && tool.name === "readPaymentSource");
+  if (kind === "adminAssistant") {
     // 各助手只允许自己的一对前端工具，不能混用、指定节点或打开工作目录。
     const clientTools = new Set(paymentAssistant ? ["readPaymentSource", "submitPayment"] : ["readProviderSource", "submitProvider"]);
     const valid = options.tools.every(tool => typeof tool === "string"
@@ -159,12 +212,18 @@ export async function create(options: {
     if (paymentAssistant) validatePaymentText(options.systemPrompt ?? "");
   }
   const id = crypto.randomUUID();
-  const cwd = options.directory ?? join(dirname(conf.path), adminId ? "multiTenant" : "", "singleAgent", id);
+  const cwd = options.directory ?? join(dirname(conf.path), kind === "adminAssistant" ? "multiTenant" : "", "singleAgent", id);
   if (!options.directory) await mkdir(cwd, { recursive: true });
   const session: SingleSession = {
-    id, adminId, paymentAssistant, cwd, workspaceAvailable: !!options.directory, history: SessionManager.inMemory(cwd),
+    id, kind, ownerId, projectId, paymentAssistant, cwd, workspaceAvailable: !!options.directory, history: SessionManager.inMemory(cwd),
     systemPrompt: options.systemPrompt ?? "", tools: [], closed: false,
   };
+  // 计数与登记在同一同步段完成，并发创建也不会突破上限；成员会话目录是项目本身，拒绝时无临时目录要清理。
+  if (kind === "memberWorkspace") {
+    let active = 0;
+    for (const item of sessions.values()) if (item.kind === "memberWorkspace" && item.ownerId === ownerId && !item.closed) active++;
+    if (active >= memberSessionLimit) throw Object.assign(new Error(`同时打开的白模对话已达上限（${memberSessionLimit} 个），请先关闭其他白模对话或稍后再试`), { status: 409 });
+  }
   sessions.set(id, session);
   try {
     const question: QuestionContext = { ask: (...args) => {
@@ -173,14 +232,14 @@ export async function create(options: {
       return active.questions.context.ask(...args);
     } };
     const context = createAgentToolContext(cwd, {}, undefined, question, session.workspaceAvailable);
-    if (adminId) context.browser = createBrowserContext(cwd);
+    if (kind === "adminAssistant") context.browser = createBrowserContext(cwd);
     const available = new Map((await listTools()).map(tool => [tool.name, tool]));
     let nodeServices: Awaited<ReturnType<typeof listNodeServerTools>> | undefined;
     // 记录工具来源，重名时报出两个插件。
     const names = new Map<string, string>();
     for (const input of options.tools) {
       // 指定插件和工具名，防止同名节点服务抢先匹配或插件额外导出其他工具。
-      const reference = adminId && typeof input === "string" ? { plugin: input, names: [input] } : input;
+      const reference = kind === "adminAssistant" && typeof input === "string" ? { plugin: input, names: [input] } : input;
       signal?.throwIfAborted();
       let definitions: ToolDefinition[];
       const label = typeof reference === "string" ? reference : "node" in reference ? reference.node : "plugin" in reference ? reference.plugin : "client";
@@ -262,7 +321,7 @@ export async function run(options: {
       active.questionIds.add(event.callId);
       send(event);
     }, () => active.controller.abort(new Error("用户取消了提问")));
-    const turnTools = state.adminId && !state.tools.some(tool => tool.name === "browser")
+    const turnTools = state.kind === "adminAssistant" && !state.tools.some(tool => tool.name === "browser")
       ? [...state.tools, providerDocument(options.prompt)] : state.tools;
     const tools = turnTools.map(tool => ({
       ...tool,
@@ -279,7 +338,7 @@ export async function run(options: {
         finally { finishAction(active); }
       },
     }));
-    const { runtime, runtimeModel, effectiveThinkingLevel } = await createAgentModel(options.providerId, options.modelId, options.thinkingLevel, state.adminId ? "providerAssistant" : undefined);
+    const { runtime, runtimeModel, effectiveThinkingLevel } = await createAgentModel(options.providerId, options.modelId, options.thinkingLevel, state.kind === "adminAssistant" ? "providerAssistant" : undefined);
     if (options.images?.length && !runtimeModel.input.includes("image")) throw new Error(t`所选模型不支持图片输入，请选择支持视觉的模型`);
     active.controller.signal.throwIfAborted();
     const settingsManager = SettingsManager.inMemory({
@@ -452,6 +511,8 @@ export function answer(sessionId: string, callId: string, response: Parameters<t
 
 export function getBrowserScope(sessionId: string, browserSessionId: string): string {
   const session = getSession(sessionId);
+  // 成员白模会话没有浏览器上下文，浏览器仍只服务管理员助手与单机临时对话。
+  if (session.kind === "memberWorkspace") throw Object.assign(new Error("浏览器会话不属于此临时对话"), { status: 404 });
   if (!browserRuntime.hasOwner(session.cwd, session.history.getSessionId(), browserSessionId)) throw Object.assign(new Error("浏览器会话不属于此临时对话"), { status: 404 });
   return session.cwd;
 }
@@ -466,7 +527,7 @@ export function assertWorkspaceBrowserAccess(browserSessionId: string) {
 
 export async function close(sessionId: string) {
   const session = sessions.get(sessionId);
-  if (!session || session.adminId !== assistantOwner()) return;
+  if (!session || session.ownerId !== currentOwnerId()) return;
   return disposeSession(session);
 }
 

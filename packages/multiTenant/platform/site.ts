@@ -44,10 +44,15 @@ const siteDefaults = z.strictObject({
   }).partial(),
 });
 
-// 名称留空时使用产品默认名称；公告只展示给已登录的账号。
+// 名称留空时使用产品默认名称；公告与交流群链接只展示给已登录的账号，交流群链接留空时不显示入口。
 export const siteSettingsSchema = z.strictObject({
   siteName: z.string().trim().max(32).regex(/^[^\u0000-\u001f\u007f]*$/),
   announcement: z.string().trim().max(500),
+  // 旧库的站点设置没有这一项，缺省按留空读；填写时只接受 https 地址（标题栏以二维码形式展示）。
+  communityUrl: z.string().trim().max(2048).refine(value => {
+    if (!value) return true;
+    try { return new URL(value).protocol === "https:"; } catch { return false; }
+  }, "交流群链接须为 https 地址").default(""),
   defaults: siteDefaults,
 });
 // 创作端维护：说明会显示在登录页和成员的维护页上，留空时显示默认文字。
@@ -69,7 +74,7 @@ const setupSchema = z.strictObject({
   logo: siteImageSchema.optional(),
   loginImage: siteImageSchema.optional(),
 });
-const defaultSite: SiteSettings = { siteName: "", announcement: "", defaults: { ui: {}, general: {} } };
+const defaultSite: SiteSettings = { siteName: "", announcement: "", communityUrl: "", defaults: { ui: {}, general: {} } };
 function fail(message: string, status: number): never { throw Object.assign(new Error(message), { status }); }
 
 export function createSite(dataDirectory: string) {
